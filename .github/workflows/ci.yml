@@ -1,0 +1,53 @@
+name: Build and test
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Smoke-test Windows demo
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $output = @('05','103','y','05','103','y','00') | & ./build/Release/CampusFlow.exe --demo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $recommendations = $output | Select-String '^#(103|102) -' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+          if (($recommendations -join ',') -ne '103,102,103') { throw 'Unexpected recommendation sequence.' }
+      - name: Store tested Windows executable
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: CampusFlow-Windows-x64
+          path: build/Release/CampusFlow.exe
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish CampusFlow v1.0.0'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: CampusFlow-Windows-x64
+          path: dist
+      - name: Publish tested executable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create v1.0.0 dist/CampusFlow.exe --target "$GITHUB_SHA" --title "CampusFlow v1.0.0" --notes-file docs/RELEASE-v1.0.0.md

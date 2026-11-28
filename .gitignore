@@ -1,0 +1,8 @@
+build/
+.vs/
+*.exe
+campusflow-data.txt
+campusflow-data.txt.tmp
+
+out/
+CMakeUserPresets.json
